@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Pop the Shape Balloons — Sprout</title>
+<style>
+  :root{
+    --sky-top:#8ecbff;
+    --sky-bottom:#c9f2e2;
+    --leaf:#3fae5c;
+    --leaf-dark:#2c8a45;
+    --sun:#ffd166;
+    --ink:#274b3a;
+    --card:#ffffff;
+  }
+  *{box-sizing:border-box;}
+  html,body{
+    margin:0; padding:0; height:100%; overflow:hidden;
+    font-family:'Baloo 2','Segoe UI Rounded',system-ui,sans-serif;
+    -webkit-tap-highlight-color:transparent;
+    user-select:none;
+  }
+  body{
+    background:linear-gradient(180deg,var(--sky-top) 0%, var(--sky-bottom) 100%);
+    position:relative;
+    touch-action:manipulation;
+  }
+  #sun{
+    position:absolute; top:24px; right:28px; width:70px; height:70px;
+    background:var(--sun); border-radius:50%;
+    box-shadow:0 0 0 10px rgba(255,209,102,0.35);
+  }
+  #hills{
+    position:absolute; bottom:0; left:0; width:100%; height:120px;
+    background:var(--leaf); border-radius:50% 50% 0 0 / 100% 100% 0 0;
+    transform:scale(1.4);
+  }
+  #prompt{
+    position:absolute; top:18px; left:50%; transform:translateX(-50%);
+    background:var(--card); padding:12px 26px; border-radius:999px;
+    font-size:clamp(20px,5vw,30px); font-weight:800; color:var(--ink);
+    box-shadow:0 6px 0 rgba(0,0,0,0.08);
+    display:flex; align-items:center; gap:10px;
+    z-index:5;
+  }
+  #promptShape{ font-size:1.3em; }
+  #stars{
+    position:absolute; top:16px; left:16px; display:flex; gap:6px; z-index:5;
+  }
+  .star{ font-size:22px; filter:grayscale(100%) opacity(0.4); transition:filter .3s, transform .3s; }
+  .star.lit{ filter:none; transform:scale(1.25); }
+
+  #stage{ position:absolute; inset:0; }
+
+  .balloon{
+    position:absolute;
+    bottom:-160px;
+    width:110px; height:130px;
+    cursor:pointer;
+    animation:rise linear forwards;
+    filter:drop-shadow(0 6px 6px rgba(0,0,0,0.15));
+  }
+  .balloon svg{ width:100%; height:100%; display:block; }
+  .balloon .string{
+    position:absolute; left:50%; top:118px; width:2px; height:34px;
+    background:rgba(0,0,0,0.25); transform:translateX(-50%);
+  }
+  @keyframes rise{
+    from{ transform:translateY(0) translateX(0); }
+    to{ transform:translateY(-115vh) translateX(var(--drift)); }
+  }
+  .balloon.wrong{ animation-play-state:running; }
+  .balloon.bounce{ animation:bounceWrong 0.4s ease; }
+  @keyframes bounceWrong{
+    0%,100%{ transform:translateY(var(--y,0)) translateX(var(--x,0)) scale(1); }
+    50%{ transform:translateY(var(--y,0)) translateX(var(--x,0)) scale(0.85) rotate(-6deg); }
+  }
+
+  .confetti{
+    position:absolute; width:10px; height:10px; border-radius:2px;
+    pointer-events:none; z-index:20;
+    animation:confettiFall 900ms ease-out forwards;
+  }
+  @keyframes confettiFall{
+    0%{ transform:translate(0,0) rotate(0deg); opacity:1; }
+    100%{ transform:translate(var(--cx), 220px) rotate(540deg); opacity:0; }
+  }
+
+  #endScreen{
+    position:absolute; inset:0; display:none; align-items:center; justify-content:center;
+    flex-direction:column; text-align:center; z-index:50;
+    background:radial-gradient(circle at 50% 30%, #fff8e6 0%, #d8f3e2 70%);
+  }
+  #endScreen.show{ display:flex; }
+  #mascot{ font-size:80px; animation:pop 600ms ease; }
+  @keyframes pop{ 0%{transform:scale(0);} 70%{transform:scale(1.15);} 100%{transform:scale(1);} }
+  #endTitle{ font-size:clamp(24px,6vw,36px); color:var(--leaf-dark); font-weight:800; margin:10px 0 4px; }
+  #endSub{ font-size:clamp(16px,4vw,20px); color:var(--ink); margin-bottom:18px; }
+  #replayBtn{
+    background:var(--leaf); color:white; border:none; padding:14px 30px;
+    border-radius:999px; font-size:18px; font-weight:700; cursor:pointer;
+    box-shadow:0 5px 0 var(--leaf-dark);
+  }
+  #replayBtn:active{ transform:translateY(3px); box-shadow:0 2px 0 var(--leaf-dark); }
+</style>
+</head>
+<body>
+
+<div id="sun"></div>
+<div id="hills"></div>
+
+<div id="stars">
+  <span class="star" data-i="1">⭐</span>
+  <span class="star" data-i="2">⭐</span>
+  <span class="star" data-i="3">⭐</span>
+  <span class="star" data-i="4">⭐</span>
+  <span class="star" data-i="5">⭐</span>
+</div>
+
+<div id="prompt">Find the <span id="promptShape">⭐</span></div>
+
+<div id="stage"></div>
+
+<div id="endScreen">
+  <div id="mascot">🌱🎉</div>
+  <div id="endTitle">Wow, you found 5 shapes!</div>
+  <div id="endSub">Great job growing today. See you tomorrow!</div>
+  <button id="replayBtn" onclick="restart()">Play again</button>
+</div>
+
+<audio id="popSound" preload="auto"></audio>
+
+<script>
+// ---- Simple synthesized sounds (no external files needed) ----
+const AudioCtx = window.AudioContext || window.webkitAudioContext;
+const actx = new AudioCtx();
+
+function playPop(){
+  const o = actx.createOscillator();
+  const g = actx.createGain();
+  o.type = 'triangle';
+  o.frequency.setValueAtTime(520, actx.currentTime);
+  o.frequency.exponentialRampToValueAtTime(920, actx.currentTime + 0.12);
+  g.gain.setValueAtTime(0.25, actx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + 0.25);
+  o.connect(g); g.connect(actx.destination);
+  o.start(); o.stop(actx.currentTime + 0.25);
+}
+function playOops(){
+  const o = actx.createOscillator();
+  const g = actx.createGain();
+  o.type = 'sine';
+  o.frequency.setValueAtTime(220, actx.currentTime);
+  o.frequency.linearRampToValueAtTime(160, actx.currentTime + 0.2);
+  g.gain.setValueAtTime(0.15, actx.currentTime);
+  g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + 0.2);
+  o.connect(g); g.connect(actx.destination);
+  o.start(); o.stop(actx.currentTime + 0.2);
+}
+function playTa(){
+  [660,880,1100].forEach((f,i)=>{
+    const o = actx.createOscillator();
+    const g = actx.createGain();
+    o.type = 'triangle';
+    o.frequency.value = f;
+    g.gain.setValueAtTime(0.2, actx.currentTime + i*0.1);
+    g.gain.exponentialRampToValueAtTime(0.001, actx.currentTime + i*0.1 + 0.3);
+    o.connect(g); g.connect(actx.destination);
+    o.start(actx.currentTime + i*0.1); o.stop(actx.currentTime + i*0.1 + 0.3);
+  });
+}
+
+// ---- Game data ----
+const SHAPES = [
+  { name:'star', emoji:'⭐', color:'#ffd166', path: starPath() },
+  { name:'circle', emoji:'🔴', color:'#ef476f', path: null },
+  { name:'square', emoji:'🟦', color:'#2b8fd6', path: null },
+  { name:'triangle', emoji:'🔺', color:'#8ac149', path: null },
+];
+
+function starPath(){
+  return "M50 5 L61 38 L97 38 L68 59 L79 92 L50 71 L21 92 L32 59 L3 38 L39 38 Z";
+}
+
+const stage = document.getElementById('stage');
+const promptShapeEl = document.getElementById('promptShape');
+const starsEls = [...document.querySelectorAll('.star')];
+let score = 0;
+let targetShape = null;
+let spawnTimer = null;
+let gameOver = false;
+
+function shapeSVG(shape){
+  if(shape.name === 'star'){
+    return `<svg viewBox="0 0 100 110"><path d="${shape.path}" fill="${shape.color}" stroke="rgba(0,0,0,0.15)" stroke-width="2"/></svg>`;
+  }
+  if(shape.name === 'circle'){
+    return `<svg viewBox="0 0 100 110"><circle cx="50" cy="50" r="46" fill="${shape.color}" stroke="rgba(0,0,0,0.15)" stroke-width="2"/></svg>`;
+  }
+  if(shape.name === 'square'){
+    return `<svg viewBox="0 0 100 110"><rect x="8" y="8" width="84" height="84" rx="14" fill="${shape.color}" stroke="rgba(0,0,0,0.15)" stroke-width="2"/></svg>`;
+  }
+  if(shape.name === 'triangle'){
+    return `<svg viewBox="0 0 100 110"><polygon points="50,6 96,92 4,92" fill="${shape.color}" stroke="rgba(0,0,0,0.15)" stroke-width="2"/></svg>`;
+  }
+}
+
+function pickTarget(){
+  targetShape = SHAPES[Math.floor(Math.random()*SHAPES.length)];
+  promptShapeEl.textContent = targetShape.emoji;
+}
+
+function spawnBalloon(){
+  if(gameOver) return;
+  const shape = SHAPES[Math.floor(Math.random()*SHAPES.length)];
+  const el = document.createElement('div');
+  el.className = 'balloon';
+  el.dataset.name = shape.name;
+  const leftPct = 8 + Math.random()*78;
+  const duration = 6.5 + Math.random()*2.5;
+  const drift = (Math.random()*80 - 40) + 'px';
+  el.style.left = leftPct + '%';
+  el.style.setProperty('--drift', drift);
+  el.style.animationDuration = duration + 's';
+  el.innerHTML = shapeSVG(shape) + '<div class="string"></div>';
+  el.addEventListener('click', ()=>handleTap(el, shape));
+  el.addEventListener('animationend', (e)=>{
+    if(e.animationName === 'rise') el.remove();
+  });
+  stage.appendChild(el);
+}
+
+function spawnConfetti(x, y){
+  const colors = ['#ffd166','#ef476f','#2b8fd6','#8ac149','#8e6bff'];
+  for(let i=0;i<18;i++){
+    const c = document.createElement('div');
+    c.className = 'confetti';
+    c.style.left = x + 'px';
+    c.style.top = y + 'px';
+    c.style.background = colors[i % colors.length];
+    c.style.setProperty('--cx', (Math.random()*160-80) + 'px');
+    document.body.appendChild(c);
+    setTimeout(()=>c.remove(), 950);
+  }
+}
+
+function handleTap(el, shape){
+  if(gameOver) return;
+  const rect = el.getBoundingClientRect();
+  if(shape.name === targetShape.name){
+    playPop();
+    spawnConfetti(rect.left + rect.width/2, rect.top + rect.height/2);
+    el.remove();
+    score++;
+    lightStar(score);
+    if(score >= 5){
+      endGame();
+    } else {
+      pickTarget();
+    }
+  } else {
+    playOops();
+    el.classList.add('bounce');
+    setTimeout(()=>el.classList.remove('bounce'), 400);
+  }
+}
+
+function lightStar(n){
+  const s = starsEls[n-1];
+  if(s) s.classList.add('lit');
+}
+
+function endGame(){
+  gameOver = true;
+  clearInterval(spawnTimer);
+  document.querySelectorAll('.balloon').forEach((b,i)=>{
+    setTimeout(()=>{
+      const r = b.getBoundingClientRect();
+      spawnConfetti(r.left+r.width/2, r.top+r.height/2);
+      b.remove();
+    }, i*80);
+  });
+  setTimeout(()=>{
+    playTa();
+    document.getElementById('endScreen').classList.add('show');
+  }, 700);
+}
+
+function restart(){
+  document.getElementById('endScreen').classList.remove('show');
+  stage.innerHTML = '';
+  starsEls.forEach(s=>s.classList.remove('lit'));
+  score = 0;
+  gameOver = false;
+  pickTarget();
+  spawnTimer = setInterval(spawnBalloon, 1400);
+}
+
+// unlock audio context on first tap (mobile requirement)
+document.body.addEventListener('click', ()=>{ if(actx.state==='suspended') actx.resume(); }, { once:true });
+
+pickTarget();
+spawnTimer = setInterval(spawnBalloon, 1400);
+for(let i=0;i<3;i++) setTimeout(spawnBalloon, i*400);
+</script>
+</body>
+</html>
